@@ -1,0 +1,42 @@
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" routerLink="/" aria-label="Farmatica, inicio">
+      <span class="brand-mark">f<span>+</span></span>
+      <span>farmatica<small>salud cerca de ti</small></span>
+    </a>
+    <nav class="main-nav" aria-label="Navegación principal">
+      <a routerLink="/catalog" routerLinkActive="active">Catálogo</a>
+      @if (auth.user()?.rol === 'Administrador' || auth.user()?.rol === 'Dependiente') {
+        <a routerLink="/admin" routerLinkActive="active">Panel de trabajo</a>
+      }
+      @if (auth.user()?.rol === 'Farmaceutico') {
+        <a routerLink="/admin/customers" routerLinkActive="active">Clientes</a>
+        <a routerLink="/pharmacy/prescriptions" routerLinkActive="active">Revisión de recetas</a>
+      }
+      @if (auth.user()?.rol === 'Cliente') {
+        <a routerLink="/account/orders" routerLinkActive="active">Mis pedidos</a>
+        <a routerLink="/account/addresses" routerLinkActive="active">Direcciones</a>
+      }
+    </nav>
+    <div class="header-actions">
+      <a class="cart-link" routerLink="/cart" aria-label="Carrito de compras">
+        <span aria-hidden="true">♧</span><span>Carrito</span><b>{{ itemCount() }}</b>
+      </a>
+      @if (auth.user(); as user) {
+        <a class="user-chip profile-chip" routerLink="/account/profile" title="Configuración de cuenta">
+          <span class="avatar">{{ user.nombre.charAt(0) }}</span><span>{{ user.nombre }}</span><span class="logout-mark">⚙</span>
+        </a>
+        <button class="button button-small button-outline logout-button" type="button" (click)="logout()">Salir</button>
+      } @else {
+        <a class="button button-small button-outline" routerLink="/login">Iniciar sesión</a>
+      }
+    </div>
+  </div>
+</header>
+<main class="app-main"><router-outlet /></main>
+<footer class="site-footer">
+  <div class="footer-inner"><a class="brand brand-light" routerLink="/"><span class="brand-mark">f<span>+</span></span><span>farmatica<small>salud cerca de ti</small></span></a>
+    <span>Tu farmacia, más cerca. Atención responsable en cada compra.</span>
+    <span class="footer-note">Farmacia en línea · Costa Rica</span>
+  </div>
+</footer>

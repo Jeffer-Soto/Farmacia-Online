@@ -1,0 +1,52 @@
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { API_URL, CatalogLabel, Page, money } from '../../core/api';
+import { apiErrorMessage } from '../../core/api-error';
+
+interface DailyReport { fecha: string; cantidadVentas: number; totalVentas: string; ventas: Array<{ idVenta: number; fechaVenta: string; subtotal: string; total: string; cliente: string; empleado: string }> }
+interface RangeReport { desde: string; hasta: string; cantidadVentas: number; totalVentas: string; porDia: Array<{ fecha: string; cantidadVentas: number; totalVentas: string }> }
+interface InventoryRow { idProducto: number; codigo: string; producto: string; categoria: string; marca: string | null; cantidadMinima: number; cantidadVendible: number; cantidadVencida: number; bajoMinimo: boolean }
+
+@Component({
+  standalone: true,
+  imports: [DatePipe],
+  template: `
+    <div class="page-wrap"><div class="page-title"><span class="eyebrow">Administración</span><h1>Reportes</h1><p>Consulta el desempeño de ventas y el estado del inventario.</p></div>
+      @if (notice()) { <div class="notice" [class.error-notice]="isError()">{{ notice() }}</div> }
+      <div class="report-tabs"><button [class.active]="mode() === 'daily'" (click)="mode.set('daily')">Ventas del día</button><button [class.active]="mode() === 'range'" (click)="mode.set('range')">Ventas por rango</button><button [class.active]="mode() === 'inventory'" (click)="mode.set('inventory')">Inventario</button></div>
+      @if (mode() === 'daily') { <section class="report-panel"><div class="report-controls"><label class="field"><span>Fecha</span><input type="date" #dailyDate [value]="today"></label><button class="button" (click)="loadDaily(dailyDate.value)">Consultar</button></div>@if (loading()) { <div class="loading-state">Generando reporte...</div> } @else if (daily(); as data) { <div class="report-metrics"><article><span>Ventas completadas</span><b>{{ data.cantidadVentas }}</b></article><article><span>Total vendido</span><b>{{ formatMoney(data.totalVentas) }}</b></article></div><h2>Detalle del día · {{ data.fecha }}</h2>@if (data.ventas.length) { <div class="report-table"><table><thead><tr><th>Venta</th><th>Hora</th><th>Cliente</th><th>Empleado</th><th>Total</th></tr></thead><tbody>@for (sale of data.ventas; track sale.idVenta) { <tr><td>#{{ sale.idVenta }}</td><td>{{ sale.fechaVenta | date:'shortTime' }}</td><td>{{ sale.cliente }}</td><td>{{ sale.empleado }}</td><td>{{ formatMoney(sale.total) }}</td></tr> }</tbody></table></div> } @else { <p class="muted">No hubo ventas completadas ese día.</p> } } </section> }
+      @if (mode() === 'range') { <section class="report-panel"><div class="report-controls"><label class="field"><span>Desde</span><input type="date" #fromDate [value]="monthStart"></label><label class="field"><span>Hasta</span><input type="date" #toDate [value]="today"></label><button class="button" (click)="loadRange(fromDate.value, toDate.value)">Consultar</button></div>@if (loading()) { <div class="loading-state">Generando reporte...</div> } @else if (range(); as data) { <div class="report-metrics"><article><span>Ventas completadas</span><b>{{ data.cantidadVentas }}</b></article><article><span>Total vendido</span><b>{{ formatMoney(data.totalVentas) }}</b></article></div><h2>Resumen diario</h2>@if (data.porDia.length) { <div class="report-table"><table><thead><tr><th>Fecha</th><th>Ventas</th><th>Total</th></tr></thead><tbody>@for (day of data.porDia; track day.fecha) { <tr><td>{{ day.fecha | date:'mediumDate' }}</td><td>{{ day.cantidadVentas }}</td><td>{{ formatMoney(day.totalVentas) }}</td></tr> }</tbody></table></div> } @else { <p class="muted">No hay ventas en el rango seleccionado.</p> } } </section> }
+      @if (mode() === 'inventory') { <section class="report-panel"><div class="report-controls"><label class="field"><span>Categoría</span><select #category><option value="">Todas las categorías</option>@for (item of categories(); track item.idCategoria) { <option [value]="item.idCategoria">{{ item.nombre }}</option> }</select></label><label class="checkbox-row"><input type="checkbox" #low> Solo bajo mínimo</label><button class="button" (click)="loadInventory(category.value, low.checked)">Consultar</button></div>@if (loading()) { <div class="loading-state">Generando reporte...</div> } @else { <div class="report-metrics"><article><span>Productos reportados</span><b>{{ inventory().length }} / {{ inventoryTotal() }}</b></article><article><span>Bajo mínimo</span><b>{{ lowCount() }}</b></article></div>@if (inventory().length) { <div class="report-table"><table><thead><tr><th>Producto</th><th>Categoría</th><th>Vendible</th><th>Vencido</th><th>Mínimo</th><th>Estado</th></tr></thead><tbody>@for (row of inventory(); track row.idProducto) { <tr><td><b>{{ row.producto }}</b><small>{{ row.codigo }}</small></td><td>{{ row.categoria }}</td><td>{{ row.cantidadVendible }}</td><td>{{ row.cantidadVencida }}</td><td>{{ row.cantidadMinima }}</td><td><span [class]="'status-pill ' + (row.bajoMinimo ? 'status-warn' : 'status-muted')">{{ row.bajoMinimo ? 'Bajo mínimo' : 'Normal' }}</span></td></tr> }</tbody></table></div><div class="pagination"><button [disabled]="page() <= 1" (click)="loadInventory(category.value, low.checked, page() - 1)">Anterior</button><span>Página {{ page() }}</span><button [disabled]="inventory().length < 50" (click)="loadInventory(category.value, low.checked, page() + 1)">Siguiente</button></div> } @else { <p class="muted">No hay productos para mostrar.</p> } } </section> }
+    </div>
+  `,
+  styles: [`
+    .report-tabs{display:flex;gap:7px;margin:20px 0}.report-tabs button{padding:10px 14px;border:1px solid var(--line);border-radius:9px;background:#fff;color:#60756d;font-weight:700;font-size:.78rem}.report-tabs button.active{background:#e8f4eb;border-color:#cfe4d4;color:var(--green)}.report-panel{padding:21px;border:1px solid var(--line);border-radius:15px;background:#fff}.report-controls{display:flex;align-items:end;gap:11px;flex-wrap:wrap}.report-controls .field{min-width:180px}.report-controls .button{height:42px}.report-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0}.report-metrics article{display:grid;gap:7px;padding:16px;border-radius:11px;background:#edf5ee;color:#61776d}.report-metrics span{font-size:.75rem}.report-metrics b{font-size:1.4rem;color:#245347}.report-panel h2{font-size:1rem;margin:22px 0 12px}.report-table{overflow:auto;border:1px solid var(--line);border-radius:10px}.report-table table{width:100%;border-collapse:collapse;font-size:.77rem}.report-table th,.report-table td{padding:11px;text-align:left;border-bottom:1px solid #edf1ee;white-space:nowrap}.report-table th{background:#f6f8f5;color:#64776e;font-size:.7rem}.report-table td small{display:block;margin-top:4px;color:#87958e}.checkbox-row{height:42px}.pagination{display:flex;justify-content:center;align-items:center;gap:15px;padding:18px;color:#74857c;font-size:.8rem}.pagination button{padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--green)}@media(max-width:550px){.report-panel{padding:14px}.report-tabs{overflow:auto}.report-tabs button{white-space:nowrap}.report-controls .field{flex:1;min-width:135px}.report-metrics{gap:8px}.report-metrics article{padding:12px}.report-metrics b{font-size:1.12rem}}
+  `],
+})
+export class AdminReportsPage implements OnInit {
+  private readonly http = inject(HttpClient);
+  private readonly api = inject(API_URL);
+  readonly mode = signal<'daily' | 'range' | 'inventory'>('daily');
+  readonly daily = signal<DailyReport | null>(null);
+  readonly range = signal<RangeReport | null>(null);
+  readonly inventory = signal<InventoryRow[]>([]);
+  readonly inventoryTotal = signal(0);
+  readonly categories = signal<CatalogLabel[]>([]);
+  readonly page = signal(1);
+  readonly loading = signal(false);
+  readonly notice = signal('');
+  readonly isError = signal(false);
+  readonly today = this.toDateInput(new Date());
+  readonly monthStart = `${this.today.slice(0, 7)}-01`;
+  readonly formatMoney = money;
+
+  ngOnInit(): void { this.loadDaily(this.today); this.http.get<CatalogLabel[]>(`${this.api}/catalog/categories`).subscribe({ next: (rows) => this.categories.set(rows), error: () => undefined }); }
+  loadDaily(fecha: string): void { if (!fecha) return; this.loading.set(true); this.daily.set(null); this.http.get<DailyReport>(`${this.api}/admin/reports/sales/daily`, { params: { fecha } }).subscribe({ next: (data) => { this.daily.set(data); this.loading.set(false); }, error: (error: unknown) => this.fail(error, 'No se pudo generar el reporte diario.') }); }
+  loadRange(desde: string, hasta: string): void { if (!desde || !hasta || desde > hasta) { this.setNotice('El rango de fechas no es válido.', true); return; } this.loading.set(true); this.range.set(null); this.http.get<RangeReport>(`${this.api}/admin/reports/sales`, { params: { desde, hasta } }).subscribe({ next: (data) => { this.range.set(data); this.loading.set(false); }, error: (error: unknown) => this.fail(error, 'No se pudo generar el reporte de ventas.') }); }
+  loadInventory(idCategoria = '', bajoMinimo = false, page = 1): void { let params = new HttpParams().set('page', page).set('limit', 50); if (idCategoria) params = params.set('idCategoria', idCategoria); if (bajoMinimo) params = params.set('bajoMinimo', true); this.page.set(page); this.loading.set(true); this.http.get<Page<InventoryRow>>(`${this.api}/admin/reports/inventory`, { params }).subscribe({ next: (data) => { this.inventory.set(data.items); this.inventoryTotal.set(data.total); this.loading.set(false); }, error: (error: unknown) => this.fail(error, 'No se pudo generar el reporte de inventario.') }); }
+  lowCount(): number { return this.inventory().filter((row) => row.bajoMinimo).length; }
+  private fail(error: unknown, fallback: string): void { this.loading.set(false); this.setNotice(apiErrorMessage(error, fallback), true); }
+  private setNotice(message: string, error: boolean): void { this.notice.set(message); this.isError.set(error); setTimeout(() => this.notice.set(''), 4500); }
+  private toDateInput(date: Date): string { const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, '0'); const day = String(date.getDate()).padStart(2, '0'); return `${year}-${month}-${day}`; }
+}
